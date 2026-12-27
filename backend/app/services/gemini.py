@@ -335,6 +335,63 @@ def parse_resume_with_gemini(raw_text: str) -> dict:
         print(f"LLM parse failed: {e}. Running dynamic parser.")
         return get_mock_resume_parse(raw_text)
 
+def _canonicalize_skill_list(skills: list) -> list[str]:
+    """Normalize aliases/casing and dedupe, preserving first-seen order."""
+    seen: set[str] = set()
+    result: list[str] = []
+    for skill in skills:
+        if not isinstance(skill, str) or not skill.strip():
+            continue
+        canonical = _normalize_skill(skill)
+        key = canonical.lower()
+        if key not in seen:
+            seen.add(key)
+            result.append(canonical)
+    return result
+
+def _reconcile_llm_match(parsed: dict, resume_text: str, jd_text: str) -> dict:
+    """
+    Anchor LLM output to deterministic skill extraction.
+
+    The LLM can return synonyms as separate skills (matched "JS" while also
+    listing "JavaScript" as missing), duplicates, or skills absent from the
+    resume/JD. Canonicalize both lists, drop contradictions, and union in
+    deterministic exact matches / gaps so matched and missing never overlap
+    and known JD skills the resume lacks are always reported missing.
+    Skills outside the dictionary are kept when the term literally appears
+    in the relevant text, so LLM-found niche skills are not lost.
+    """
+    resume_skills = set(extract_skills_from_text(resume_text))
+    jd_skills = set(extract_skills_from_text(jd_text))
+    resume_lower = resume_text.lower()
+    jd_lower = jd_text.lower()
+
+    def _in_resume(skill: str) -> bool:
+        return skill in resume_skills or bool(re.search(_skill_pattern(skill), resume_lower))
+
+    def _in_jd(skill: str) -> bool:
+        return skill in jd_skills or bool(re.search(_skill_pattern(skill), jd_lower))
+
+    llm_matched = [s for s in _canonicalize_skill_list(parsed.get("matched_skills", []))
+                   if _in_resume(s) and _in_jd(s)]
+    matched = sorted(set(llm_matched) | resume_skills.intersection(jd_skills))
+
+    # Alternative groups (e.g. "PostgreSQL/MySQL") satisfied by either skill
+    covered_by_alt: set[str] = set()
+    for group in _extract_jd_alternative_groups(jd_text):
+        if resume_skills.intersection(group):
+            covered_by_alt.update(group)
+
+    llm_missing = [s for s in _canonicalize_skill_list(parsed.get("missing_skills", []))
+                   if s not in matched and not _in_resume(s) and s not in covered_by_alt]
+    deterministic_missing = {s for s in jd_skills
+                             if s not in resume_skills and s not in covered_by_alt}
+    missing = sorted(set(llm_missing) | deterministic_missing)
+
+    parsed["matched_skills"] = matched
+    parsed["missing_skills"] = [s for s in missing if s not in matched]
+    return parsed
+
 def match_resume_and_jd_with_gemini(resume_text: str, jd_text: str) -> dict:
     prompt = f"""
     You are a senior recruiter and ATS evaluator. Analyze the Candidate Resume against the Job Description with high accuracy.
@@ -367,8 +424,8 @@ def match_resume_and_jd_with_gemini(resume_text: str, jd_text: str) -> dict:
             parsed["recommendations"] = []
         if not isinstance(parsed.get("ats_issues"), list):
             parsed["ats_issues"] = []
-            
-        return parsed
+
+        return _reconcile_llm_match(parsed, resume_text, jd_text)
     except Exception as e:
         print(f"LLM matching failed: {e}. Running dynamic analysis fallback.")
         return get_dynamic_match_report(resume_text, jd_text)
