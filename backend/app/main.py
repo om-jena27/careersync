@@ -2,10 +2,15 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.database import engine, Base
+from app.core.seed_demo import seed_demo_users
 from app.routers import auth, resumes, jobs, match
 
 # Create database tables automatically
 Base.metadata.create_all(bind=engine)
+
+# Ensure the public demo accounts shown on the login page exist
+# (idempotent; repairs demo credentials if they drifted).
+seed_demo_users()
 
 app = FastAPI(
     title="CareerSync API",

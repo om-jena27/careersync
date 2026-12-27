@@ -11,7 +11,7 @@
 [![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Gemini AI](https://img.shields.io/badge/Google%20Gemini-4285F4?style=flat-square&logo=google&logoColor=white)](https://ai.google.dev/)
 
-> **Live demo:** _Not deployed yet — see [Deployment](#-deployment) below._
+> **Live demo:** https://careersync-phi.vercel.app/ — use **Instant Demo Access** on the login page (candidate/recruiter demo accounts are seeded automatically on backend startup).
 >
 > **An AI-powered full-stack platform that parses resumes, matches them to job descriptions, calculates fit scores, and generates actionable improvement recommendations.**
 
@@ -182,6 +182,8 @@ The frontend and backend deploy separately:
 3. Deploy, then set the backend's `FRONTEND_URL` on Render to the Vercel URL and redeploy the backend
 
 > `NEXT_PUBLIC_API_URL` is baked in at build time — after changing it on Vercel, redeploy the frontend.
+>
+> **Demo login:** `candidate@example.com` / `recruiter@example.com` (password `password123`) are seeded idempotently every time the backend starts (`backend/app/core/seed_demo.py`), so Instant Demo Access works on a fresh database with no manual seeding. If demo login still fails after a backend deploy, check that `NEXT_PUBLIC_API_URL` on Vercel points at the deployed backend and that `FRONTEND_URL` on Render includes the Vercel origin.
 
 ---
 
