@@ -166,9 +166,10 @@ def get_match_reports_history(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    reports = db.query(MatchReport).join(Resume).filter(
-        Resume.user_id == current_user.id
-    ).order_by(MatchReport.created_at.desc()).all()
+    query = db.query(MatchReport).join(Resume)
+    if current_user.role != "recruiter":
+        query = query.filter(Resume.user_id == current_user.id)
+    reports = query.order_by(MatchReport.created_at.desc()).all()
     return [_build_match_report_response(r) for r in reports]
 
 @router.post("/optimize-bullet")

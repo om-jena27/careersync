@@ -18,6 +18,6 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str = ""
     GROQ_API_KEY: str = ""  # Do not hardcode API keys to prevent secret leaks
     # Comma-separated frontend origins allowed by CORS
-    FRONTEND_URL: str = "http://localhost:3000"
+    FRONTEND_URL: str = "http://localhost:3000,http://localhost:3001"
 
 settings = Settings()

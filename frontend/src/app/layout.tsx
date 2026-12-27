@@ -20,7 +20,14 @@ const mono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: "CareerSync | AI Resume-to-Job Matching Platform",
-  description: "Evaluate resume fit, identify skill gaps, and get actionable recommendations using Gemini AI.",
+  description:
+    "Parse resumes, calculate AI-powered fit scores, uncover skill gaps, generate STAR bullet points, and shortlist top candidates with Groq & Gemini AI.",
+  openGraph: {
+    title: "CareerSync | AI Resume-to-Job Matching Platform",
+    description:
+      "Evaluate resume fit, uncover hidden skill gaps, and rank applicants in seconds with AI.",
+    type: "website",
+  },
 };
 
 export default function RootLayout({
@@ -33,10 +40,8 @@ export default function RootLayout({
       lang="en"
       className={`${sans.variable} ${serif.variable} ${mono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#0f0919] text-purple-50 selection:bg-pink-500 selection:text-white font-sans">
-        <AuthProvider>
-          {children}
-        </AuthProvider>
+      <body className="min-h-full flex flex-col bg-[#0b0614] text-purple-50 selection:bg-pink-500 selection:text-white font-sans">
+        <AuthProvider>{children}</AuthProvider>
       </body>
     </html>
   );

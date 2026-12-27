@@ -75,7 +75,7 @@ TECH_KEYWORDS = [
     "Git", "GitHub", "GitLab", "Jira", "Agile", "Scrum", "Kanban", "API Documentation", "Swagger", "Postman"
 ]
 
-# Alias and Synonym Normalization Map
+# Alias and Synonym Normalization Map (maps variants to one canonical skill name)
 TECH_ALIASES = {
     "k8s": "Kubernetes",
     "postgres": "PostgreSQL",
@@ -89,64 +89,138 @@ TECH_ALIASES = {
     "ts": "TypeScript",
     "js": "JavaScript",
     "golang": "Go",
+    "amazon web services": "AWS",
     "aws": "AWS",
     "gcp": "Google Cloud",
+    "google cloud platform": "Google Cloud",
     "fast api": "FastAPI",
     "spring": "Spring Boot",
     "springboot": "Spring Boot",
     "rest": "REST API",
     "restful": "REST API",
+    "rest apis": "REST API",
+    "restful apis": "REST API",
     "ml": "Machine Learning",
-    "ai": "Machine Learning"
+    "tailwind": "Tailwind CSS",
+    "html5": "HTML",
+    "css3": "CSS",
+    "ci / cd": "CI/CD",
+    "cicd": "CI/CD",
 }
+
+CANONICAL_SKILL_GROUPS = {
+    "relational_db": {"PostgreSQL", "MySQL", "SQLite", "Oracle", "MariaDB"},
+    "python_web": {"FastAPI", "Flask", "Django"},
+    "cloud": {"AWS", "Azure", "Google Cloud"},
+}
+
+STOP_WORDS = {
+    "the", "and", "for", "with", "that", "this", "from", "are", "have", "has", "will",
+    "you", "your", "our", "who", "all", "can", "into", "more", "about", "such", "also",
+    "work", "role", "team", "looking", "seeking", "position", "company", "strong",
+    "experience", "experienced", "years", "year", "knowledge", "proficiency", "proficient",
+    "skills", "skill", "ability", "using", "build", "building", "requirements", "required",
+}
+
+def _normalize_skill(skill: str) -> str:
+    return TECH_ALIASES.get(skill.strip().lower(), skill.strip())
+
+def _skill_pattern(term: str) -> str:
+    # Avoid matching short aliases like "js" inside ".js" (e.g. Node.js / Next.js)
+    prefix = r"(?<![a-zA-Z0-9.])" if term.lower() in {"js", "ts"} else r"(?<![a-zA-Z0-9])"
+    return prefix + re.escape(term.lower()) + r"(?![a-zA-Z0-9])"
 
 def extract_skills_from_text(text: str) -> list[str]:
     found = set()
     text_lower = text.lower()
-    
-    # 1. Check exact keywords
+
+    # 1. Check exact keywords (normalized to canonical names)
     for tech in TECH_KEYWORDS:
-        pattern = r"\b" + re.escape(tech.lower()) + r"\b"
-        if re.search(pattern, text_lower):
-            found.add(tech)
-            
+        if re.search(_skill_pattern(tech), text_lower):
+            found.add(_normalize_skill(tech))
+
     # 2. Check aliases
     for alias, canonical in TECH_ALIASES.items():
-        pattern = r"\b" + re.escape(alias) + r"\b"
-        if re.search(pattern, text_lower):
+        if re.search(_skill_pattern(alias), text_lower):
             found.add(canonical)
-            
-    return sorted(list(found))
+
+    return sorted(found)
+
+def _extract_jd_alternative_groups(jd_text: str) -> list[set[str]]:
+    """
+    Detect explicit alternative wording in JDs such as 'FastAPI (or Django/Flask)',
+    'PostgreSQL/MySQL', 'AWS or GCP' so candidates are not penalized for knowing
+    one valid alternative instead of all of them.
+    """
+    jd_lower = jd_text.lower()
+    jd_skills = set(extract_skills_from_text(jd_text))
+    groups: list[set[str]] = []
+
+    for group_skills in CANONICAL_SKILL_GROUPS.values():
+        present = jd_skills.intersection(group_skills)
+        if len(present) < 2:
+            continue
+        # Only collapse when JD actually presents them as alternatives ("or" / "/")
+        pattern_hit = False
+        for a in present:
+            for b in present:
+                if a == b:
+                    continue
+                if re.search(rf"{re.escape(a.lower())}\s*(?:/|or|\(or)\s*{re.escape(b.lower())}", jd_lower):
+                    pattern_hit = True
+                    break
+            if pattern_hit:
+                break
+        if pattern_hit:
+            groups.append(present)
+    return groups
 
 def get_dynamic_match_report(resume_text: str, jd_text: str) -> dict:
     """
-    Perform dynamic, high-accuracy algorithmic evaluation on resume and JD text.
-    Provides precise skill matching, experience fit rating, ATS formatting advice,
-    and actionable career recommendations.
+    Perform accurate, canonicalized ATS skill matching, alternative-group credit
+    (e.g., PostgreSQL/MySQL, AWS or GCP), meaningful context overlap, experience fit
+    rating, ATS formatting checks, and actionable recommendations.
     """
-    resume_skills = extract_skills_from_text(resume_text)
-    jd_skills = extract_skills_from_text(jd_text)
+    resume_skills_list = extract_skills_from_text(resume_text)
+    jd_skills_list = extract_skills_from_text(jd_text)
 
-    if not jd_skills:
-        jd_skills = ["Python", "FastAPI", "PostgreSQL", "Docker", "REST API"]
-    if not resume_skills:
-        resume_skills = ["Python", "Git", "SQL"]
+    if not jd_skills_list:
+        jd_skills_list = ["Python", "FastAPI", "PostgreSQL", "Docker", "REST API"]
+    if not resume_skills_list:
+        resume_skills_list = []
 
-    # Overlaps & Gaps
-    matched = sorted(list(set(s for s in resume_skills if s in jd_skills)))
-    missing = sorted(list(set(s for s in jd_skills if s not in resume_skills)))
+    resume_skills = set(resume_skills_list)
+    jd_skills = set(jd_skills_list)
 
-    # Weighted Scoring Calculation:
-    # 75% weight on required technical skill match ratio
-    # 25% weight on semantic word & context overlap
-    skill_match_ratio = len(matched) / max(1, len(jd_skills))
-    
-    resume_words = set(re.findall(r"\b[a-z]{3,}\b", resume_text.lower()))
-    jd_words = set(re.findall(r"\b[a-z]{3,}\b", jd_text.lower()))
+    # Exact canonical matches
+    matched = sorted(resume_skills.intersection(jd_skills))
+
+    # Alternative groups (e.g. "PostgreSQL/MySQL" counts as satisfied if candidate has either)
+    alt_groups = _extract_jd_alternative_groups(jd_text)
+    covered_by_alt = set()
+    for group in alt_groups:
+        if resume_skills.intersection(group):
+            covered_by_alt.update(group)
+
+    missing = sorted(s for s in jd_skills if s not in resume_skills and s not in covered_by_alt)
+
+    # Compute effective requirement count (each alternative group counts as 1 requirement)
+    grouped_skills = set().union(*alt_groups) if alt_groups else set()
+    standalone_jd_skills = jd_skills - grouped_skills
+    total_reqs = len(standalone_jd_skills) + len(alt_groups)
+    satisfied_reqs = len(standalone_jd_skills.intersection(resume_skills)) + sum(
+        1 for g in alt_groups if resume_skills.intersection(g)
+    )
+    skill_match_ratio = satisfied_reqs / max(1, total_reqs)
+
+    # Meaningful context overlap (ignore generic English stop words)
+    resume_words = {w for w in re.findall(r"\b[a-z]{3,}\b", resume_text.lower()) if w not in STOP_WORDS}
+    jd_words = {w for w in re.findall(r"\b[a-z]{3,}\b", jd_text.lower()) if w not in STOP_WORDS}
     text_overlap_ratio = len(resume_words.intersection(jd_words)) / max(1, len(jd_words))
 
-    raw_score = (skill_match_ratio * 75) + (text_overlap_ratio * 25)
-    score = int(min(98, max(25, round(raw_score))))
+    # 80% technical requirement alignment + 20% domain vocabulary overlap
+    raw_score = (skill_match_ratio * 80) + (text_overlap_ratio * 20)
+    score = int(min(98, max(15, round(raw_score))))
 
     jd_lower = jd_text.lower()
     is_senior = any(term in jd_lower for term in ["senior", "lead", "staff", "principal", "architect"])
@@ -154,16 +228,20 @@ def get_dynamic_match_report(resume_text: str, jd_text: str) -> dict:
 
     if is_senior:
         if score >= 80:
-            fit_summary = f"Strong Senior Match: Candidate demonstrates high alignment with key technical requirements ({len(matched)}/{len(jd_skills)} skills matched) including senior-level domain expertise."
+            fit_summary = f"Strong Senior Match: Candidate satisfies {satisfied_reqs}/{total_reqs} core requirements ({len(matched)} exact skills matched) with strong role alignment."
+        elif score >= 60:
+            fit_summary = f"Good Senior Fit: Satisfies {satisfied_reqs}/{total_reqs} core requirements. Strengthening {', '.join(missing[:2]) if missing else 'system design'} will elevate the profile."
         else:
-            fit_summary = f"Partial Senior Fit: Matches {len(matched)} of {len(jd_skills)} required technical skills. For a senior/lead role, deepening hands-on experience with {', '.join(missing[:2]) if missing else 'system architecture'} is recommended."
+            fit_summary = f"Partial Senior Fit: Satisfies {satisfied_reqs}/{total_reqs} core requirements. Missing key areas such as {', '.join(missing[:3]) if missing else 'required stack'}."
     elif is_manager:
         fit_summary = f"Leadership Evaluation: Candidate exhibits technical foundation ({len(matched)} matched skills). Ensure resume highlights team leadership, project ownership, and delivery metrics."
     else:
         if score >= 75:
-            fit_summary = f"Excellent Role Alignment: Candidate matches core position requirements ({len(matched)}/{len(jd_skills)} skills matched) including {', '.join(matched[:3]) if matched else 'core stack'}."
+            fit_summary = f"Excellent Role Alignment: Candidate satisfies {satisfied_reqs}/{total_reqs} core requirements including {', '.join(matched[:3]) if matched else 'core stack'}."
+        elif score >= 50:
+            fit_summary = f"Solid Foundation: Satisfies {satisfied_reqs}/{total_reqs} core requirements. Adding explicit experience with {', '.join(missing[:2]) if missing else 'key tools'} will improve match quality."
         else:
-            fit_summary = f"Solid Foundation: Candidate meets foundational skills but lacks explicit experience in {', '.join(missing[:2]) if missing else 'key tools'}. Targeted skill additions will boost match quality."
+            fit_summary = f"Low Alignment: Satisfies {satisfied_reqs}/{total_reqs} core requirements. Major skill gaps detected in {', '.join(missing[:3]) if missing else 'the target stack'}."
 
     # Actionable Career Recommendations
     recommendations = []
@@ -173,7 +251,7 @@ def get_dynamic_match_report(resume_text: str, jd_text: str) -> dict:
             recommendations.append(f"Add bullet points highlighting production exposure or integration using {missing[1]}.")
     recommendations.append("Quantify key work achievements with measurable business impact (e.g. 'reduced latency by 35%', 'handled 50k+ daily users').")
     recommendations.append("Align skill keywords in your professional summary directly with the top requirements in the job description.")
-    if len(matched) > 0:
+    if matched:
         recommendations.append(f"Emphasize your strong experience with {matched[0]} near the top of your experience section.")
 
     # ATS Formatting & Layout Validation
@@ -185,19 +263,18 @@ def get_dynamic_match_report(resume_text: str, jd_text: str) -> dict:
         ats_issues.append("No standard email contact detected in resume header.")
     if not re.search(r"(\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}", resume_text):
         ats_issues.append("Phone number not clearly formatted in header.")
-    
-    # Check metric numbers
+
     numbers_found = len(re.findall(r"\b\d+%\b|\$\d+|\b\d+\+\b", resume_text))
     if numbers_found < 2:
         ats_issues.append("Limited quantified achievement metrics (% savings, user scale, speedups) detected in bullet points.")
 
-    if len(ats_issues) == 0:
+    if not ats_issues:
         ats_issues.append("Clean ATS formatting detected: Standard headers, contact details, and single-column layout structure.")
 
     return {
         "match_score": score,
-        "matched_skills": matched if matched else resume_skills[:3],
-        "missing_skills": missing if missing else ["Docker", "Kubernetes", "CI/CD"],
+        "matched_skills": matched,
+        "missing_skills": missing,
         "experience_fit": fit_summary,
         "recommendations": recommendations,
         "ats_issues": ats_issues
@@ -205,45 +282,27 @@ def get_dynamic_match_report(resume_text: str, jd_text: str) -> dict:
 
 def get_mock_resume_parse(raw_text: str) -> dict:
     email_match = re.search(r"[\w\.-]+@[\w\.-]+\.\w+", raw_text)
-    email = email_match.group(0) if email_match else "candidate@example.com"
+    email = email_match.group(0) if email_match else ""
+    phone_match = re.search(r"(\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}", raw_text)
+    phone = phone_match.group(0).strip() if phone_match else ""
     lines = [line.strip() for line in raw_text.split("\n") if line.strip()]
-    name = lines[0] if lines else "Jane Doe"
+    name = lines[0] if lines else "Candidate"
     if len(name) > 50 or "@" in name or ":" in name:
-        name = "Jane Doe"
+        name = "Candidate"
 
     extracted_skills = extract_skills_from_text(raw_text)
-    if not extracted_skills:
-        extracted_skills = ["Python", "FastAPI", "SQL", "Git"]
 
     return {
         "name": name,
         "email": email,
-        "phone": "+1 (555) 019-2834",
-        "location": "San Francisco, CA",
-        "summary": raw_text[:250] + "...",
+        "phone": phone,
+        "location": "",
+        "summary": " ".join(lines[:4])[:280],
         "skills": extracted_skills,
-        "experience": [
-            {
-                "role": "Software Engineer",
-                "company": "Tech Company",
-                "duration": "2022 - Present",
-                "description": "Developed backend APIs, database models, and cloud integrations."
-            }
-        ],
-        "education": [
-            {
-                "degree": "B.S. Computer Science",
-                "institution": "University",
-                "year": "2022"
-            }
-        ],
-        "certifications": ["AWS Certified Developer"],
-        "projects": [
-            {
-                "title": "Software Project",
-                "description": "Built full-stack application with database and API layer."
-            }
-        ]
+        "experience": [],
+        "education": [],
+        "certifications": [],
+        "projects": []
     }
 
 def parse_resume_with_gemini(raw_text: str) -> dict:

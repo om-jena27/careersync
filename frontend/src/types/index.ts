@@ -66,6 +66,12 @@ export interface MatchReport {
   candidate_name?: string;
 }
 
+export interface InterviewQuestion {
+  focus: string;
+  question: string;
+  eval_criteria: string;
+}
+
 export interface AuthState {
   token: string | null;
   user: {
