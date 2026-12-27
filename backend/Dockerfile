@@ -7,8 +7,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-RUN python -c "from app.core.database import Base, engine; Base.metadata.create_all(bind=engine)"
+# Render/Railway inject $PORT; default to 8000 for local Docker
+EXPOSE 8000
 
-EXPOSE 10000
-
-CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "10000"]
+CMD ["sh", "-c", "python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

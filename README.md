@@ -4,13 +4,15 @@
 
 ![CareerSync Banner](https://img.shields.io/badge/CareerSync-AI%20Resume%20Matcher-6366F1?style=for-the-badge&logo=robot&logoColor=white)
 
-[![Next.js](https://img.shields.io/badge/Next.js%2015-000000?style=flat-square&logo=next.js&logoColor=white)](https://nextjs.org/)
+[![Next.js](https://img.shields.io/badge/Next.js%2016-000000?style=flat-square&logo=next.js&logoColor=white)](https://nextjs.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Gemini AI](https://img.shields.io/badge/Google%20Gemini-4285F4?style=flat-square&logo=google&logoColor=white)](https://ai.google.dev/)
 
+> **Live demo:** _Not deployed yet — see [Deployment](#-deployment) below._
+>
 > **An AI-powered full-stack platform that parses resumes, matches them to job descriptions, calculates fit scores, and generates actionable improvement recommendations.**
 
 </div>
@@ -20,7 +22,7 @@
 ## ✨ Features
 
 - 📄 **Resume Parsing** — Supports PDF, Word (.docx), and plain text formats
-- 🤖 **AI Matching Engine** — Uses Google Gemini to compare resumes against job descriptions
+- 🤖 **AI Matching Engine** — Uses Groq (`openai/gpt-oss-120b`) with Google Gemini fallback to compare resumes against job descriptions
 - 📊 **Fit Score Calculation** — Dynamic scoring with skill-gap analysis
 - 💡 **Actionable Recommendations** — AI-generated resume improvement tips
 - 🔐 **JWT Authentication** — Secure candidate and recruiter portals
@@ -34,10 +36,10 @@
 
 | Layer | Technology |
 |---|---|
-| **Frontend** | Next.js 15 (App Router), React, TypeScript, Tailwind CSS v4 |
+| **Frontend** | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4 |
 | **Backend** | Python 3, FastAPI, SQLAlchemy ORM |
 | **Database** | PostgreSQL (prod) / SQLite (local dev) |
-| **AI Engine** | Google Gemini API (`gemini-1.5-flash` / `gemini-1.5-pro`) |
+| **AI Engine** | Groq API (`openai/gpt-oss-120b`, primary) + Google Gemini API (`gemini-1.5-flash`, fallback) |
 | **Parsers** | `pdfplumber` (PDF), `python-docx` (Word) |
 | **Auth** | JWT (JSON Web Tokens) |
 | **DevOps** | Docker, Docker Compose |
@@ -77,11 +79,11 @@ careersync/
 ## ⚙️ Setup & Installation
 
 ### Prerequisites
-- Node.js 18+
+- Node.js 20.9+ (required by Next.js 16)
 - Python 3.10+
 - PostgreSQL (or use SQLite for local dev)
 - Docker & Docker Compose (optional)
-- Google Gemini API key
+- Groq API key and/or Google Gemini API key
 
 ### Option 1 — Quick Start (Windows)
 
@@ -104,19 +106,21 @@ git clone https://github.com/om-jena27/careersync.git
 cd careersync
 cp .env.example .env
 # Edit .env with your credentials
-docker-compose up --build
+docker compose up --build
 ```
 
 ### Option 3 — Manual Setup
 
 ```bash
-# Backend
+# Backend (from repo root; backend reads repo-root .env)
+cp .env.example .env   # then fill in your keys
 cd backend
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 
 # Frontend (new terminal)
 cd frontend
+cp .env.example .env.local
 npm install
 npm run dev
 ```
@@ -128,20 +132,25 @@ npm run dev
 Copy `.env.example` to `.env` and fill in:
 
 ```env
-# Database
-DATABASE_URL=postgresql://user:password@localhost:5432/careersync
+# Database (SQLite default for local dev)
+DATABASE_URL=sqlite:///./careersync.db
 
 # JWT Secret
-SECRET_KEY=your-super-secret-key
+JWT_SECRET=your-super-secret-key
 
-# Google Gemini API
-GEMINI_API_KEY=your-gemini-api-key
+# AI keys (Groq is primary, Gemini is fallback)
+GROQ_API_KEY=your-groq-api-key-here
+GEMINI_API_KEY=your-gemini-api-key-here
 
-# Frontend URL (for CORS)
+# Frontend origin(s) allowed by CORS, comma-separated
 FRONTEND_URL=http://localhost:3000
 ```
 
+> The frontend separately reads `NEXT_PUBLIC_API_URL` from `frontend/.env.local`
+> (see `frontend/.env.example`) — Next.js does not read the repo-root `.env`.
+
 ---
+
 
 ## 🚀 Usage
 
@@ -155,6 +164,24 @@ FRONTEND_URL=http://localhost:3000
 2. **Upload your resume** (PDF/Word/Text)
 3. **Paste a job description**
 4. Get your **AI-powered fit score + recommendations** instantly
+
+---
+
+## 🌐 Deployment
+
+The frontend and backend deploy separately:
+
+**Backend (Render):**
+1. New Web Service → connect this repo → Root Directory: `backend`, Runtime: Docker
+2. Environment variables: `DATABASE_URL` (PostgreSQL connection string), `JWT_SECRET` (long random string), `GROQ_API_KEY`, `GEMINI_API_KEY`, `FRONTEND_URL` (your Vercel URL, e.g. `https://careersync.vercel.app`)
+3. Deploy; note the service URL (e.g. `https://careersync-api.onrender.com`) and check `/docs`
+
+**Frontend (Vercel):**
+1. Import this repo → Root Directory: `frontend`
+2. Environment variable: `NEXT_PUBLIC_API_URL` = your Render backend URL (no trailing slash)
+3. Deploy, then set the backend's `FRONTEND_URL` on Render to the Vercel URL and redeploy the backend
+
+> `NEXT_PUBLIC_API_URL` is baked in at build time — after changing it on Vercel, redeploy the frontend.
 
 ---
 

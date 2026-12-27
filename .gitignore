@@ -31,3 +31,8 @@ build/
 # OS Files
 .DS_Store
 Thumbs.db
+
+# Vercel / frontend local env
+.vercel/
+**/.env.local
+frontend/.next/
